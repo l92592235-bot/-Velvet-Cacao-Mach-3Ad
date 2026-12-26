@@ -160,7 +160,7 @@ export function VictoryModal({
             <div className="flex flex-col items-center min-w-[74px]">
               <span className="text-[11px] text-[#A8937E]">Best Combo</span>
               <span className="mt-0.5 text-lg font-semibold tabular-nums text-[#F3DBA1]">
-                ×{bestCombo.toFixed(bestCombo % 1 === 0 ? 0 : 1)}
+                ×{bestCombo}
               </span>
             </div>
           </div>

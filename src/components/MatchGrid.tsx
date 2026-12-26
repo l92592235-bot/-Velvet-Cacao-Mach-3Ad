@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { GRID_SIZE, TILE_META } from '../game/engine';
-import type { GridCoord, SparkleBurst, Tile } from '../game/types';
+import type { GridCoord, PraiseBanner, SparkleBurst, Tile } from '../game/types';
 import { ConfectionPiece } from './ConfectionPiece';
 import { ParticleCanvas } from './ParticleCanvas';
 
@@ -9,10 +9,13 @@ interface MatchGridProps {
   selected: GridCoord | null;
   hintPair: [GridCoord, GridCoord] | null;
   spawnOffsets: Map<number, number>;
+  goldenSpawnIds: Set<number>;
   isBusy: boolean;
   isInteractive: boolean;
   isShuffling: boolean;
   burst: SparkleBurst | null;
+  praiseBanner: PraiseBanner | null;
+  shake: { key: number; intensity: 'light' | 'heavy' } | null;
   onTileTap: (coord: GridCoord) => void;
   onSwapRequest: (a: GridCoord, b: GridCoord) => void;
 }
@@ -24,10 +27,13 @@ export function MatchGrid({
   selected,
   hintPair,
   spawnOffsets,
+  goldenSpawnIds,
   isBusy,
   isInteractive,
   isShuffling,
   burst,
+  praiseBanner,
+  shake,
   onTileTap,
   onSwapRequest,
 }: MatchGridProps) {
@@ -152,16 +158,30 @@ export function MatchGrid({
     [isInteractive, isBusy, onTileTap, onSwapRequest, selected]
   );
 
+  const boardFrameRef = useRef<HTMLDivElement | null>(null);
   const cellPct = 100 / GRID_SIZE;
+  const nowTs = Date.now();
+
+  useEffect(() => {
+    const el = boardFrameRef.current;
+    if (!el || !shake) return;
+    el.classList.remove('animate-shake-light', 'animate-shake-heavy');
+    // Force reflow so consecutive shakes restart cleanly without remounting children
+    void el.offsetWidth;
+    el.classList.add(
+      shake.intensity === 'heavy' ? 'animate-shake-heavy' : 'animate-shake-light'
+    );
+  }, [shake]);
 
   return (
     <div
+      ref={boardFrameRef}
       className="relative aspect-square w-full select-none rounded-[20px] p-2 sm:p-2.5"
       style={{
         background:
-          'linear-gradient(155deg, rgba(243,219,161,0.22) 0%, rgba(120,82,42,0.16) 45%, rgba(28,17,12,0.88) 100%)',
+          'linear-gradient(155deg, rgba(243,219,161,0.28) 0%, rgba(120,82,42,0.18) 45%, rgba(28,17,12,0.92) 100%)',
         boxShadow:
-          '0 28px 60px rgba(0,0,0,0.68), 0 0 0 1px rgba(243,219,161,0.26), inset 0 1px 0 rgba(255,244,219,0.28)',
+          '0 28px 64px rgba(0,0,0,0.72), 0 0 0 1px rgba(243,219,161,0.32), inset 0 1px 0 rgba(255,244,219,0.32)',
       }}
     >
       {/* Inner recessed cacao velvet tray */}
@@ -169,8 +189,8 @@ export function MatchGrid({
         className="relative h-full w-full overflow-hidden rounded-[13px] touch-none"
         style={{
           background:
-            'radial-gradient(circle at 50% 25%, #2B1A13 0%, #180E0A 72%, #110906 100%)',
-          boxShadow: 'inset 0 2px 14px rgba(0,0,0,0.65)',
+            'radial-gradient(circle at 50% 25%, #2F1C14 0%, #190F0B 72%, #110906 100%)',
+          boxShadow: 'inset 0 3px 16px rgba(0,0,0,0.7)',
         }}
       >
         {/* Subtle checkerboard inlay cells */}
@@ -185,16 +205,16 @@ export function MatchGrid({
                 className="relative"
                 style={{
                   backgroundColor: lightCell
-                    ? 'rgba(248, 232, 206, 0.042)'
-                    : 'rgba(0, 0, 0, 0.14)',
-                  boxShadow: 'inset 0 0 0 0.5px rgba(243, 219, 161, 0.055)',
+                    ? 'rgba(248, 232, 206, 0.046)'
+                    : 'rgba(0, 0, 0, 0.16)',
+                  boxShadow: 'inset 0 0 0 0.5px rgba(243, 219, 161, 0.06)',
                 }}
               />
             );
           })}
         </div>
 
-        {/* Active interactive tiles */}
+        {/* Active interactive tiles with spring bounce motion */}
         <div className="absolute inset-0">
           {flatTiles.map((tile) => {
             const isSelected =
@@ -204,12 +224,24 @@ export function MatchGrid({
             const isAtSpawnOrigin =
               spawnRow !== undefined && settledOffsets !== spawnOffsets;
             const displayRow = isAtSpawnOrigin ? spawnRow : tile.row;
+            const isGoldenBox = tile.special === 'golden-box';
+            const isFreshGolden = isGoldenBox && goldenSpawnIds.has(tile.id);
+            const justLanded =
+              !isAtSpawnOrigin &&
+              !tile.isMatched &&
+              !isFreshGolden &&
+              tile.landedAt !== undefined &&
+              nowTs - tile.landedAt < 450;
 
             return (
               <button
                 key={tile.id}
                 type="button"
-                aria-label={`${TILE_META[tile.kind].label}${tile.special === 'seal' ? ' with Gold Seal' : ''}, row ${tile.row + 1}, column ${tile.col + 1}`}
+                aria-label={`${
+                  isGoldenBox
+                    ? `Golden Gift Box (${TILE_META[tile.kind].label}) — clears row and column`
+                    : TILE_META[tile.kind].label
+                }, row ${tile.row + 1}, column ${tile.col + 1}`}
                 disabled={!isInteractive}
                 onPointerDown={(e) => handlePointerDown(e, { row: tile.row, col: tile.col })}
                 onPointerMove={handlePointerMove}
@@ -225,23 +257,31 @@ export function MatchGrid({
                   transform: `translate3d(${tile.col * 100}%, ${displayRow * 100}%, 0)`,
                   transition: isAtSpawnOrigin
                     ? 'none'
-                    : 'transform 225ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease-out',
-                  zIndex: isSelected ? 15 : tile.special === 'seal' ? 10 : 5,
+                    : 'transform 260ms cubic-bezier(0.34, 1.42, 0.64, 1), opacity 160ms ease-out',
+                  zIndex: isSelected ? 16 : isGoldenBox ? 11 : 5,
                 }}
               >
                 <div
                   className={`relative h-full w-full transition-transform duration-150 ${
-                    tile.isMatched ? 'animate-tile-pop' : hinted ? 'animate-tile-hint' : ''
-                  } ${isSelected ? 'scale-110' : 'hover:scale-105 active:scale-95'}`}
+                    tile.isMatched
+                      ? 'animate-tile-pop'
+                      : isFreshGolden
+                      ? 'animate-golden-spawn'
+                      : hinted
+                      ? 'animate-tile-hint'
+                      : justLanded
+                      ? 'animate-tile-land'
+                      : ''
+                  } ${isSelected ? 'scale-112' : 'hover:scale-106 active:scale-92'}`}
                 >
                   {isSelected && (
                     <span
-                      className="pointer-events-none absolute inset-[5%] rounded-[14px]"
+                      className="pointer-events-none absolute inset-[4%] rounded-[14px]"
                       style={{
                         boxShadow:
-                          '0 0 0 2px #F6DC97, 0 0 18px var(--brand-accent-glow), inset 0 0 14px rgba(246, 220, 151, 0.25)',
+                          '0 0 0 2.2px #FBE096, 0 0 22px var(--brand-accent-glow), inset 0 0 16px rgba(246, 220, 151, 0.3)',
                         background:
-                          'radial-gradient(circle, rgba(246,220,151,0.18) 0%, rgba(246,220,151,0.03) 70%)',
+                          'radial-gradient(circle, rgba(246,220,151,0.22) 0%, rgba(246,220,151,0.03) 72%)',
                       }}
                     />
                   )}
@@ -252,8 +292,47 @@ export function MatchGrid({
           })}
         </div>
 
-        {/* Dedicated sparkle / floating-score canvas overlay */}
+        {/* Dedicated sparkle, melted chocolate splash, shockwave & floating score canvas */}
         <ParticleCanvas burst={burst} />
+
+        {/* Bold animated floating praise banner on cascades & Golden Gift Box bursts */}
+        {praiseBanner && (
+          <div
+            key={praiseBanner.id}
+            className="pointer-events-none absolute left-1/2 top-1/2 z-30 flex flex-col items-center justify-center whitespace-nowrap animate-praise-banner"
+            aria-live="polite"
+          >
+            <span
+              className="font-display text-4xl font-bold tracking-wide sm:text-[42px]"
+              style={{
+                background:
+                  praiseBanner.tone === 'golden'
+                    ? 'linear-gradient(180deg, #FFFFFF 0%, #FFE48F 52%, #D4901C 100%)'
+                    : praiseBanner.tone === 'royal'
+                    ? 'linear-gradient(180deg, #FFF7DF 0%, #F7C75C 50%, #C86C28 100%)'
+                    : praiseBanner.tone === 'delicious'
+                    ? 'linear-gradient(180deg, #FFF0F4 0%, #F8A5BC 55%, #C95B7A 100%)'
+                    : 'linear-gradient(180deg, #FFFBF0 0%, #F6DC92 60%, #D99B3E 100%)',
+                WebkitBackgroundClip: 'text',
+                WebkitTextFillColor: 'transparent',
+                filter:
+                  'drop-shadow(0 3px 0 rgba(20,10,6,0.95)) drop-shadow(0 8px 18px rgba(0,0,0,0.85))',
+              }}
+            >
+              {praiseBanner.title}
+            </span>
+            {praiseBanner.multiplierText && (
+              <span
+                className="font-mono-code -mt-1 text-base font-bold tracking-[0.14em] text-[#FFF8E4]"
+                style={{
+                  textShadow: '0 2px 6px rgba(15,8,4,0.95), 0 0 14px rgba(247,209,110,0.72)',
+                }}
+              >
+                {praiseBanner.multiplierText}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Subtle shuffle notice */}
         {isShuffling && (

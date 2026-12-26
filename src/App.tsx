@@ -11,21 +11,44 @@ import {
   areAdjacent,
   calculateMatchPoints,
   createInitialBoard,
-  expandMatchesWithSeals,
+  expandMatchesWithGoldenBoxes,
   findMatchGroups,
   findValidMoves,
   resolveClearAndRefill,
   shuffleBoard,
   swapCoords,
 } from './game/engine';
-import type { BrandConfig, GamePhase, GridCoord, SparkleBurst, Tile } from './game/types';
+import type {
+  BrandConfig,
+  GamePhase,
+  GridCoord,
+  MatchGroup,
+  PraiseBanner,
+  SparkleBurst,
+  Tile,
+} from './game/types';
 
 const BACKDROP_URL = '/src/assets/images/boutique_backdrop_1798276336546.jpg';
 
 const HINT_DELAY_MS = 3500;
-const SWAP_ANIM_MS = 210;
-const POP_ANIM_MS = 235;
-const FALL_SETTLE_MS = 240;
+const SWAP_ANIM_MS = 225;
+const POP_ANIM_MS = 240;
+const FALL_SETTLE_MS = 265;
+
+function getPraiseForCascade(combo: number, isGoldenBurst: boolean): Omit<PraiseBanner, 'id'> | null {
+  if (isGoldenBurst) {
+    return {
+      title: 'GOLDEN BURST!',
+      multiplierText: combo > 1 ? `×${combo} COMBO` : 'ROW + COLUMN',
+      tone: 'golden',
+    };
+  }
+  if (combo === 2) return { title: 'SWEET!', multiplierText: '×2', tone: 'sweet' };
+  if (combo === 3) return { title: 'DELICIOUS!', multiplierText: '×3', tone: 'delicious' };
+  if (combo === 4) return { title: 'ROYAL COMBO!', multiplierText: '×4', tone: 'royal' };
+  if (combo >= 5) return { title: 'DIVINE!', multiplierText: `×${combo}`, tone: 'golden' };
+  return null;
+}
 
 export default function App() {
   const [brand, setBrand] = useState<BrandConfig>(() => parseBrandFromUrl());
@@ -36,6 +59,7 @@ export default function App() {
   const [selected, setSelected] = useState<GridCoord | null>(null);
   const [hintPair, setHintPair] = useState<[GridCoord, GridCoord] | null>(null);
   const [spawnOffsets, setSpawnOffsets] = useState<Map<number, number>>(() => new Map());
+  const [goldenSpawnIds, setGoldenSpawnIds] = useState<Set<number>>(() => new Set());
   const [isBusy, setIsBusy] = useState(false);
   const [isShuffling, setIsShuffling] = useState(false);
 
@@ -45,6 +69,8 @@ export default function App() {
   const [activeCombo, setActiveCombo] = useState(1);
   const [bestCombo, setBestCombo] = useState(1);
   const [comboBannerKey, setComboBannerKey] = useState(0);
+  const [praiseBanner, setPraiseBanner] = useState<PraiseBanner | null>(null);
+  const [shake, setShake] = useState<{ key: number; intensity: 'light' | 'heavy' } | null>(null);
   const [targetReached, setTargetReached] = useState(false);
   const [muted, setMuted] = useState(false);
   const [burst, setBurst] = useState<SparkleBurst | null>(null);
@@ -58,6 +84,8 @@ export default function App() {
   const isBusyRef = useRef(false);
   const runTokenRef = useRef(0);
   const burstIdRef = useRef(1);
+  const praiseIdRef = useRef(1);
+  const shakeKeyRef = useRef(1);
   const timeoutsRef = useRef<number[]>([]);
   const hintTimerRef = useRef<number | null>(null);
   const endingRef = useRef(false);
@@ -82,6 +110,17 @@ export default function App() {
       }, ms);
       timeoutsRef.current.push(id);
     });
+  }, []);
+
+  const triggerShake = useCallback((intensity: 'light' | 'heavy') => {
+    shakeKeyRef.current += 1;
+    setShake({ key: shakeKeyRef.current, intensity });
+  }, []);
+
+  const showPraise = useCallback((banner: Omit<PraiseBanner, 'id'> | null) => {
+    if (!banner) return;
+    praiseIdRef.current += 1;
+    setPraiseBanner({ ...banner, id: praiseIdRef.current });
   }, []);
 
   const resetHintTimer = useCallback(() => {
@@ -129,22 +168,20 @@ export default function App() {
     };
   }, [clearScheduled]);
 
-  const finishRound = useCallback(
-    (wonTarget: boolean) => {
-      if (endingRef.current || phaseRef.current === 'victory') return;
-      endingRef.current = true;
-      if (hintTimerRef.current !== null) {
-        window.clearTimeout(hintTimerRef.current);
-        hintTimerRef.current = null;
-      }
-      setHintPair(null);
-      setSelected(null);
-      setTargetReached(wonTarget);
-      soundEngine.playVictory(wonTarget);
-      setPhase('victory');
-    },
-    []
-  );
+  const finishRound = useCallback((wonTarget: boolean) => {
+    if (endingRef.current || phaseRef.current === 'victory') return;
+    endingRef.current = true;
+    if (hintTimerRef.current !== null) {
+      window.clearTimeout(hintTimerRef.current);
+      hintTimerRef.current = null;
+    }
+    setHintPair(null);
+    setSelected(null);
+    setPraiseBanner(null);
+    setTargetReached(wonTarget);
+    soundEngine.playVictoryFanfare(wonTarget);
+    setPhase('victory');
+  }, []);
 
   // 30-second countdown timer
   useEffect(() => {
@@ -167,7 +204,7 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [phase]);
 
-  // Trigger round completion when timer reaches 0 (after letting any final cascade finish nicely)
+  // Trigger round completion when timer reaches 0 (letting any final cascade finish gloriously)
   useEffect(() => {
     if (phase !== 'playing' || timeLeft > 0 || endingRef.current) return;
     if (!isBusy) {
@@ -188,6 +225,7 @@ export default function App() {
     setBoard(freshBoard);
     boardRef.current = freshBoard;
     setSpawnOffsets(new Map());
+    setGoldenSpawnIds(new Set());
     setSelected(null);
     setHintPair(null);
     setIsBusy(false);
@@ -199,6 +237,8 @@ export default function App() {
     setActiveCombo(1);
     setBestCombo(1);
     bestComboRef.current = 1;
+    setPraiseBanner(null);
+    setShake(null);
     setTargetReached(false);
     setBurst(null);
     setPhase('playing');
@@ -229,90 +269,143 @@ export default function App() {
     [schedule]
   );
 
+  const executeClearStep = useCallback(
+    async (
+      token: number,
+      combo: number,
+      groups: MatchGroup[],
+      directGoldenCoords: GridCoord[] = []
+    ) => {
+      setActiveCombo(combo);
+      if (combo > bestComboRef.current) {
+        bestComboRef.current = combo;
+        setBestCombo(combo);
+      }
+      if (combo > 1) {
+        setComboBannerKey((k) => k + 1);
+      }
+
+      const initialCoords: GridCoord[] = [
+        ...directGoldenCoords,
+        ...groups.flatMap((g) => g.coords),
+      ];
+
+      const { clearedCoords, blastRows, blastCols, blastOrigins, triggeredCount } =
+        expandMatchesWithGoldenBoxes(boardRef.current, initialCoords);
+
+      const isGoldenBurst = triggeredCount > 0;
+      const createsGoldenBox = groups.some((g) => g.spawnGoldenBoxAt !== null);
+
+      const baseMatchedCount = new Set(
+        groups.flatMap((g) => g.coords.map((c) => `${c.row},${c.col}`))
+      ).size;
+      const extraBurstCleared = Math.max(
+        0,
+        clearedCoords.length - Math.max(baseMatchedCount, 3)
+      );
+      const effectiveBase = baseMatchedCount > 0 ? baseMatchedCount : 3;
+      const points = calculateMatchPoints(effectiveBase, extraBurstCleared, combo);
+
+      const colors = clearedCoords.map((c) => {
+        const t = boardRef.current[c.row][c.col];
+        return t ? TILE_META[t.kind].particleColor : '#F3DBA1';
+      });
+      const kinds = clearedCoords.map((c) => boardRef.current[c.row][c.col]?.kind ?? 'truffle');
+
+      const avgRow =
+        clearedCoords.reduce((acc, c) => acc + c.row, 0) / Math.max(1, clearedCoords.length);
+      const avgCol =
+        clearedCoords.reduce((acc, c) => acc + c.col, 0) / Math.max(1, clearedCoords.length);
+
+      // Mark matched tiles for juicy pop animation
+      const marked = boardRef.current.map((row) =>
+        row.map((cell) => ({ ...cell, isMatched: false }))
+      );
+      for (const coord of clearedCoords) {
+        marked[coord.row][coord.col].isMatched = true;
+      }
+      setBoard(marked);
+      boardRef.current = marked;
+
+      setBurst({
+        id: burstIdRef.current++,
+        coords: clearedCoords,
+        colors,
+        kinds,
+        blastRows,
+        blastCols,
+        blastOrigins,
+        center: { row: avgRow, col: avgCol },
+        points,
+        combo,
+        isGoldenBurst,
+      });
+
+      // Audio + screen shake + floating praise banner
+      if (isGoldenBurst) {
+        soundEngine.playGoldenBurst();
+        triggerShake('heavy');
+        showPraise(getPraiseForCascade(combo, true));
+      } else {
+        soundEngine.playMatch(combo, createsGoldenBox);
+        if (combo >= 3) {
+          triggerShake('heavy');
+          showPraise(getPraiseForCascade(combo, false));
+        } else if (combo === 2) {
+          triggerShake('light');
+          showPraise(getPraiseForCascade(combo, false));
+        } else if (createsGoldenBox) {
+          triggerShake('light');
+          showPraise({ title: 'GOLDEN GIFT!', multiplierText: 'POWER-UP READY', tone: 'golden' });
+        }
+      }
+
+      const nextScore = scoreRef.current + points;
+      scoreRef.current = nextScore;
+      setScore(nextScore);
+      setScoreBumpKey((k) => k + 1);
+
+      await schedule(() => {}, POP_ANIM_MS);
+      if (runTokenRef.current !== token) return;
+
+      // Apply gravity & refill with spring bounce
+      const { nextBoard, spawnRows, spawnedGoldenIds } = resolveClearAndRefill(
+        boardRef.current,
+        clearedCoords,
+        groups
+      );
+      setSpawnOffsets(spawnRows);
+      setGoldenSpawnIds(new Set(spawnedGoldenIds));
+      setBoard(nextBoard);
+      boardRef.current = nextBoard;
+
+      await schedule(() => {}, FALL_SETTLE_MS);
+    },
+    [schedule, showPraise, triggerShake]
+  );
+
   const runCascades = useCallback(
-    async (token: number, priorityCoords: GridCoord[]) => {
+    async (
+      token: number,
+      priorityCoords: GridCoord[],
+      initialGoldenCoords: GridCoord[] = []
+    ) => {
       let combo = 0;
+
+      if (initialGoldenCoords.length > 0) {
+        combo = 1;
+        const groups = findMatchGroups(boardRef.current, priorityCoords);
+        await executeClearStep(token, combo, groups, initialGoldenCoords);
+      }
 
       while (runTokenRef.current === token && phaseRef.current === 'playing') {
         const groups = findMatchGroups(boardRef.current, combo === 0 ? priorityCoords : []);
         if (groups.length === 0) break;
-
         combo += 1;
-        const multiplier = 1 + (combo - 1) * 0.5;
-        setActiveCombo(combo);
-        if (multiplier > bestComboRef.current) {
-          bestComboRef.current = multiplier;
-          setBestCombo(multiplier);
-        }
-        if (combo > 1) {
-          setComboBannerKey((k) => k + 1);
-        }
-
-        const { clearedCoords, sealRows, sealCols, triggeredSealCount } =
-          expandMatchesWithSeals(boardRef.current, groups);
-
-        const baseMatchedCount = new Set(
-          groups.flatMap((g) => g.coords.map((c) => `${c.row},${c.col}`))
-        ).size;
-        const extraSealCleared = Math.max(0, clearedCoords.length - baseMatchedCount);
-        const points = calculateMatchPoints(baseMatchedCount, extraSealCleared, combo);
-
-        // Compute particle colors & center
-        const colors = clearedCoords.map((c) => {
-          const t = boardRef.current[c.row][c.col];
-          return t ? TILE_META[t.kind].particleColor : '#F3DBA1';
-        });
-        const avgRow =
-          clearedCoords.reduce((acc, c) => acc + c.row, 0) / clearedCoords.length;
-        const avgCol =
-          clearedCoords.reduce((acc, c) => acc + c.col, 0) / clearedCoords.length;
-
-        // Mark matched tiles for glossy pop animation
-        const marked = boardRef.current.map((row) =>
-          row.map((cell) => ({ ...cell, isMatched: false }))
-        );
-        for (const coord of clearedCoords) {
-          marked[coord.row][coord.col].isMatched = true;
-        }
-        setBoard(marked);
-        boardRef.current = marked;
-
-        setBurst({
-          id: burstIdRef.current++,
-          coords: clearedCoords,
-          colors,
-          sealRows,
-          sealCols,
-          center: { row: avgRow, col: avgCol },
-          points,
-          combo,
-          isSealBlast: triggeredSealCount > 0,
-        });
-
-        soundEngine.playMatch(combo, triggeredSealCount > 0);
-
-        const nextScore = scoreRef.current + points;
-        scoreRef.current = nextScore;
-        setScore(nextScore);
-        setScoreBumpKey((k) => k + 1);
-
-        await schedule(() => {}, POP_ANIM_MS);
-        if (runTokenRef.current !== token) return;
-
-        // Apply gravity & refill with new glossy pieces
-        const { nextBoard, spawnRows } = resolveClearAndRefill(
-          boardRef.current,
-          clearedCoords,
-          groups
-        );
-        setSpawnOffsets(spawnRows);
-        setBoard(nextBoard);
-        boardRef.current = nextBoard;
-
-        await schedule(() => {}, FALL_SETTLE_MS);
+        await executeClearStep(token, combo, groups);
       }
     },
-    [schedule]
+    [executeClearStep]
   );
 
   const handleSwapRequest = useCallback(
@@ -330,6 +423,7 @@ export default function App() {
 
       setIsBusy(true);
       isBusyRef.current = true;
+      soundEngine.playSwap();
 
       const swapped = swapCoords(boardRef.current, a, b) as Tile[][];
       setBoard(swapped);
@@ -338,8 +432,15 @@ export default function App() {
       await schedule(() => {}, SWAP_ANIM_MS);
       if (runTokenRef.current !== token) return;
 
+      // Check if either swapped piece is a Golden Gift Box (direct instant cross-burst!)
+      const tileAtA = boardRef.current[a.row][a.col];
+      const tileAtB = boardRef.current[b.row][b.col];
+      const directGoldenCoords: GridCoord[] = [];
+      if (tileAtA.special === 'golden-box') directGoldenCoords.push(a);
+      if (tileAtB.special === 'golden-box') directGoldenCoords.push(b);
+
       const groups = findMatchGroups(boardRef.current, [a, b]);
-      if (groups.length === 0) {
+      if (groups.length === 0 && directGoldenCoords.length === 0) {
         soundEngine.playInvalidSwap();
         const reverted = swapCoords(boardRef.current, b, a) as Tile[][];
         setBoard(reverted);
@@ -352,7 +453,7 @@ export default function App() {
         return;
       }
 
-      await runCascades(token, [a, b]);
+      await runCascades(token, [a, b], directGoldenCoords);
       if (runTokenRef.current !== token) return;
 
       // Check victory condition right after the cascade finishes gloriously
@@ -362,7 +463,7 @@ export default function App() {
           setIsBusy(false);
           isBusyRef.current = false;
           finishRound(true);
-        }, 280);
+        }, 320);
         return;
       }
 
@@ -382,7 +483,7 @@ export default function App() {
       if (phaseRef.current !== 'playing' || isBusyRef.current) return;
 
       if (!selected) {
-        soundEngine.playSelect();
+        soundEngine.playTapPop();
         setSelected(coord);
         return;
       }
@@ -395,7 +496,7 @@ export default function App() {
       if (areAdjacent(selected, coord)) {
         handleSwapRequest(selected, coord);
       } else {
-        soundEngine.playSelect();
+        soundEngine.playTapPop();
         setSelected(coord);
       }
     },
@@ -409,9 +510,6 @@ export default function App() {
   const progressPct = Math.min(100, Math.round((score / TARGET_SCORE) * 100));
   const timerUrgent = phase === 'playing' && timeLeft <= 5 && timeLeft > 0;
   const formattedTime = `0:${String(timeLeft).padStart(2, '0')}`;
-  const multiplierLabel = `×${(1 + (activeCombo - 1) * 0.5).toFixed(
-    activeCombo % 2 === 0 ? 1 : 0
-  )}`;
 
   return (
     <div className="relative flex h-dvh w-full flex-col items-center justify-center overflow-hidden bg-[#140D0A] text-[#F8F1E7]">
@@ -491,14 +589,14 @@ export default function App() {
               </div>
             </div>
 
-            {/* Dynamic Combo Callout */}
-            <div className="flex h-9 min-w-[78px] items-center justify-center">
+            {/* Dynamic Combo HUD Callout */}
+            <div className="flex h-9 min-w-[82px] items-center justify-center">
               {activeCombo > 1 && (
                 <span
                   key={comboBannerKey}
                   className="animate-combo-flash text-sm font-semibold tracking-wide text-[#F7DC94]"
                 >
-                  {multiplierLabel} Combo
+                  ×{activeCombo} Combo
                 </span>
               )}
             </div>
@@ -544,10 +642,13 @@ export default function App() {
             selected={selected}
             hintPair={hintPair}
             spawnOffsets={spawnOffsets}
+            goldenSpawnIds={goldenSpawnIds}
             isBusy={isBusy}
             isInteractive={phase === 'playing'}
             isShuffling={isShuffling}
             burst={burst}
+            praiseBanner={praiseBanner}
+            shake={shake}
             onTileTap={handleTileTap}
             onSwapRequest={handleSwapRequest}
           />
@@ -558,7 +659,8 @@ export default function App() {
               <div
                 className="w-full max-w-[300px] rounded-[18px] bg-[#1E140F]/95 px-6 py-6 text-center"
                 style={{
-                  boxShadow: `0 22px 50px rgba(0,0,0,0.68), 0 0 0 1px rgba(243,219,161,0.34)`,
+                  boxShadow:
+                    '0 22px 50px rgba(0,0,0,0.68), 0 0 0 1px rgba(243,219,161,0.34)',
                 }}
               >
                 <p className="text-[11px] font-semibold tracking-[0.16em] text-[#F3DBA1]">
@@ -568,9 +670,17 @@ export default function App() {
                   Match to Unlock
                 </h2>
                 <p className="mt-2 text-xs leading-relaxed text-[#CBB8A5]">
-                  Reach <span className="font-semibold tabular-nums text-[#F8F1E7]">{TARGET_SCORE.toLocaleString()}</span> points in{' '}
-                  <span className="font-semibold tabular-nums text-[#F8F1E7]">{ROUND_DURATION}s</span> to reveal your exclusive{' '}
-                  <span className="font-mono-code text-[#F5DC97]">{brand.couponCode}</span> code.
+                  Reach{' '}
+                  <span className="font-semibold tabular-nums text-[#F8F1E7]">
+                    {TARGET_SCORE.toLocaleString()}
+                  </span>{' '}
+                  points in{' '}
+                  <span className="font-semibold tabular-nums text-[#F8F1E7]">
+                    {ROUND_DURATION}s
+                  </span>{' '}
+                  to reveal your exclusive{' '}
+                  <span className="font-mono-code text-[#F5DC97]">{brand.couponCode}</span>{' '}
+                  code.
                 </p>
 
                 <button
@@ -592,7 +702,7 @@ export default function App() {
 
         {/* Quiet control hint */}
         <footer className="text-center text-xs text-[#B6A18C]">
-          Swipe or tap adjacent pieces · Match 4 for a Gold Seal
+          Swipe or tap · Match 4 for a Golden Gift Box
         </footer>
       </main>
 

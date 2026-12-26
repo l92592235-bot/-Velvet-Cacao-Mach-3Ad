@@ -2,16 +2,44 @@ import type { GridCoord, MatchGroup, Tile, TileKind, ValidMove } from './types';
 
 export const GRID_SIZE = 6;
 export const ROUND_DURATION = 30;
-export const TARGET_SCORE = 1200;
+export const TARGET_SCORE = 1500;
 
 export const TILE_KINDS: TileKind[] = ['truffle', 'giftbox', 'ribbon', 'macaron', 'praline'];
 
-export const TILE_META: Record<TileKind, { label: string; particleColor: string }> = {
-  truffle: { label: 'Dark Truffle', particleColor: '#C58C5A' },
-  giftbox: { label: 'Velvet Gift Box', particleColor: '#E16A7C' },
-  ribbon: { label: 'Golden Ribbon', particleColor: '#F3D285' },
-  macaron: { label: 'Rose Macaron', particleColor: '#F4B6C4' },
-  praline: { label: 'Pistachio Praline', particleColor: '#9CD1A9' },
+export const TILE_META: Record<
+  TileKind,
+  { label: string; particleColor: string; splashColor: string; gemColor: string }
+> = {
+  truffle: {
+    label: 'Dark Truffle',
+    particleColor: '#D69A64',
+    splashColor: '#3C1D0E',
+    gemColor: '#7B4624',
+  },
+  giftbox: {
+    label: 'Velvet Gift Box',
+    particleColor: '#F0758B',
+    splashColor: '#4E1A16',
+    gemColor: '#B82545',
+  },
+  ribbon: {
+    label: 'Golden Ribbon',
+    particleColor: '#F9DE93',
+    splashColor: '#693B17',
+    gemColor: '#E5B44D',
+  },
+  macaron: {
+    label: 'Rose Macaron',
+    particleColor: '#F8B9C9',
+    splashColor: '#5B2524',
+    gemColor: '#E484A0',
+  },
+  praline: {
+    label: 'Pistachio Praline',
+    particleColor: '#9CE0B2',
+    splashColor: '#2B3A24',
+    gemColor: '#3FA168',
+  },
 };
 
 let nextTileId = 1;
@@ -144,44 +172,47 @@ export function findMatchGroups(
     }
 
     const coords = Array.from(mergedMap.values());
-    let spawnSealAt: GridCoord | null = null;
+    let spawnGoldenBoxAt: GridCoord | null = null;
 
     if (maxRunLen >= 4 || coords.length >= 5) {
-      // Prefer placing the Gold Seal where the player just swapped, else center of group
       const prioritized = priorityCoords.find((pc) =>
         coords.some((gc) => gc.row === pc.row && gc.col === pc.col)
       );
-      spawnSealAt = prioritized ?? coords[Math.floor(coords.length / 2)];
+      spawnGoldenBoxAt = prioritized ?? coords[Math.floor(coords.length / 2)];
     }
 
-    groups.push({ kind, coords, spawnSealAt });
+    groups.push({ kind, coords, spawnGoldenBoxAt });
   }
 
   return groups;
 }
 
-export function expandMatchesWithSeals(
+/**
+ * Expands any Golden Gift Box tiles caught in the match (or explicitly activated via swap)
+ * to clear their entire row AND column, chaining recursively if another Golden Gift Box is hit!
+ */
+export function expandMatchesWithGoldenBoxes(
   board: (Tile | null)[][],
-  groups: MatchGroup[]
+  initialCoords: GridCoord[]
 ): {
   clearedCoords: GridCoord[];
-  sealRows: number[];
-  sealCols: number[];
-  triggeredSealCount: number;
+  blastRows: number[];
+  blastCols: number[];
+  blastOrigins: GridCoord[];
+  triggeredCount: number;
 } {
   const clearedMap = new Map<string, GridCoord>();
-  const sealRowSet = new Set<number>();
-  const sealColSet = new Set<number>();
-  const triggeredSeals = new Set<string>();
+  const blastRowSet = new Set<number>();
+  const blastColSet = new Set<number>();
+  const triggeredKeys = new Set<string>();
+  const blastOrigins: GridCoord[] = [];
   const queue: GridCoord[] = [];
 
-  for (const group of groups) {
-    for (const c of group.coords) {
-      const key = `${c.row},${c.col}`;
-      if (!clearedMap.has(key)) {
-        clearedMap.set(key, c);
-        queue.push(c);
-      }
+  for (const c of initialCoords) {
+    const key = `${c.row},${c.col}`;
+    if (!clearedMap.has(key)) {
+      clearedMap.set(key, c);
+      queue.push(c);
     }
   }
 
@@ -189,11 +220,12 @@ export function expandMatchesWithSeals(
     const coord = queue.shift()!;
     const key = `${coord.row},${coord.col}`;
     const tile = board[coord.row]?.[coord.col];
-    if (!tile || tile.special !== 'seal' || triggeredSeals.has(key)) continue;
+    if (!tile || tile.special !== 'golden-box' || triggeredKeys.has(key)) continue;
 
-    triggeredSeals.add(key);
-    sealRowSet.add(coord.row);
-    sealColSet.add(coord.col);
+    triggeredKeys.add(key);
+    blastOrigins.push(coord);
+    blastRowSet.add(coord.row);
+    blastColSet.add(coord.col);
 
     for (let col = 0; col < GRID_SIZE; col++) {
       const rk = `${coord.row},${col}`;
@@ -216,9 +248,10 @@ export function expandMatchesWithSeals(
 
   return {
     clearedCoords: Array.from(clearedMap.values()),
-    sealRows: Array.from(sealRowSet),
-    sealCols: Array.from(sealColSet),
-    triggeredSealCount: triggeredSeals.size,
+    blastRows: Array.from(blastRowSet),
+    blastCols: Array.from(blastColSet),
+    blastOrigins,
+    triggeredCount: triggeredKeys.size,
   };
 }
 
@@ -230,17 +263,27 @@ export function findValidMoves(board: (Tile | null)[][]): ValidMove[] {
       const tile = board[r][c];
       if (!tile) continue;
 
-      if (c + 1 < GRID_SIZE && board[r][c + 1] && board[r][c + 1]!.kind !== tile.kind) {
-        const swapped = swapCoords(board, { row: r, col: c }, { row: r, col: c + 1 });
-        if (findMatchGroups(swapped).length > 0) {
+      if (c + 1 < GRID_SIZE && board[r][c + 1]) {
+        const neighbor = board[r][c + 1]!;
+        if (tile.special === 'golden-box' || neighbor.special === 'golden-box') {
           moves.push({ a: { row: r, col: c }, b: { row: r, col: c + 1 } });
+        } else if (neighbor.kind !== tile.kind) {
+          const swapped = swapCoords(board, { row: r, col: c }, { row: r, col: c + 1 });
+          if (findMatchGroups(swapped).length > 0) {
+            moves.push({ a: { row: r, col: c }, b: { row: r, col: c + 1 } });
+          }
         }
       }
 
-      if (r + 1 < GRID_SIZE && board[r + 1][c] && board[r + 1][c]!.kind !== tile.kind) {
-        const swapped = swapCoords(board, { row: r, col: c }, { row: r + 1, col: c });
-        if (findMatchGroups(swapped).length > 0) {
+      if (r + 1 < GRID_SIZE && board[r + 1][c]) {
+        const neighbor = board[r + 1][c]!;
+        if (tile.special === 'golden-box' || neighbor.special === 'golden-box') {
           moves.push({ a: { row: r, col: c }, b: { row: r + 1, col: c } });
+        } else if (neighbor.kind !== tile.kind) {
+          const swapped = swapCoords(board, { row: r, col: c }, { row: r + 1, col: c });
+          if (findMatchGroups(swapped).length > 0) {
+            moves.push({ a: { row: r, col: c }, b: { row: r + 1, col: c } });
+          }
         }
       }
     }
@@ -278,7 +321,6 @@ export function createInitialBoard(): Tile[][] {
     }
   }
 
-  // Deterministic fallback guaranteed to have a valid move and no opening match
   const fallback: Tile[][] = [];
   for (let r = 0; r < GRID_SIZE; r++) {
     const row: Tile[] = [];
@@ -300,7 +342,7 @@ export function createInitialBoard(): Tile[][] {
 
 export function shuffleBoard(board: (Tile | null)[][]): Tile[][] {
   const flatKinds: TileKind[] = [];
-  const flatSpecials: ('none' | 'seal')[] = [];
+  const flatSpecials: ('none' | 'golden-box')[] = [];
 
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
@@ -345,16 +387,16 @@ export function shuffleBoard(board: (Tile | null)[][]): Tile[][] {
 
 export function calculateMatchPoints(
   baseTileCount: number,
-  extraSealCleared: number,
+  extraBurstCleared: number,
   combo: number
 ): number {
   let base = 0;
-  if (baseTileCount <= 3) base = 90;
-  else if (baseTileCount === 4) base = 160;
-  else base = 260 + (baseTileCount - 5) * 65;
+  if (baseTileCount <= 3) base = 100;
+  else if (baseTileCount === 4) base = 250;
+  else base = 400 + (baseTileCount - 5) * 80;
 
-  const multiplier = 1 + (Math.max(1, combo) - 1) * 0.5;
-  const total = (base + extraSealCleared * 45) * multiplier;
+  const multiplier = combo <= 1 ? 1 : combo;
+  const total = (base + extraBurstCleared * 55) * multiplier;
   return Math.round(total / 10) * 10;
 }
 
@@ -362,31 +404,35 @@ export function resolveClearAndRefill(
   board: (Tile | null)[][],
   clearedCoords: GridCoord[],
   groups: MatchGroup[]
-): { nextBoard: Tile[][]; spawnRows: Map<number, number> } {
+): { nextBoard: Tile[][]; spawnRows: Map<number, number>; spawnedGoldenIds: number[] } {
   const working = cloneBoard(board);
-  const sealSpawns = new Map<string, TileKind>();
+  const goldenSpawns = new Map<string, TileKind>();
 
   for (const group of groups) {
-    if (group.spawnSealAt) {
-      const key = `${group.spawnSealAt.row},${group.spawnSealAt.col}`;
-      const existing = working[group.spawnSealAt.row][group.spawnSealAt.col];
-      // Do not spawn a seal right on top of a seal we just detonated
-      if (!existing || existing.special !== 'seal') {
-        sealSpawns.set(key, group.kind);
+    if (group.spawnGoldenBoxAt) {
+      const key = `${group.spawnGoldenBoxAt.row},${group.spawnGoldenBoxAt.col}`;
+      const existing = working[group.spawnGoldenBoxAt.row][group.spawnGoldenBoxAt.col];
+      if (!existing || existing.special !== 'golden-box') {
+        goldenSpawns.set(key, group.kind);
       }
     }
   }
 
+  const spawnedGoldenIds: number[] = [];
+
   for (const coord of clearedCoords) {
     const key = `${coord.row},${coord.col}`;
-    if (sealSpawns.has(key)) {
+    if (goldenSpawns.has(key)) {
+      const newId = allocateTileId();
+      spawnedGoldenIds.push(newId);
       working[coord.row][coord.col] = {
-        id: allocateTileId(),
-        kind: sealSpawns.get(key)!,
-        special: 'seal',
+        id: newId,
+        kind: goldenSpawns.get(key)!,
+        special: 'golden-box',
         row: coord.row,
         col: coord.col,
         isNew: false,
+        landedAt: Date.now(),
       };
     } else {
       working[coord.row][coord.col] = null;
@@ -397,16 +443,19 @@ export function resolveClearAndRefill(
     new Array<Tile>(GRID_SIZE)
   );
   const spawnRows = new Map<number, number>();
+  const now = Date.now();
 
   for (let c = 0; c < GRID_SIZE; c++) {
     let writeRow = GRID_SIZE - 1;
     for (let r = GRID_SIZE - 1; r >= 0; r--) {
       const tile = working[r][c];
       if (tile) {
+        const fell = tile.row !== writeRow;
         tile.row = writeRow;
         tile.col = c;
         tile.isMatched = false;
         tile.isNew = false;
+        if (fell) tile.landedAt = now;
         nextBoard[writeRow][c] = tile;
         writeRow--;
       }
@@ -421,6 +470,7 @@ export function resolveClearAndRefill(
         row: r,
         col: c,
         isNew: true,
+        landedAt: now,
       };
       nextBoard[r][c] = newTile;
       spawnRows.set(newTile.id, -spawnOffset);
@@ -428,5 +478,5 @@ export function resolveClearAndRefill(
     }
   }
 
-  return { nextBoard, spawnRows };
+  return { nextBoard, spawnRows, spawnedGoldenIds };
 }

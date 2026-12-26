@@ -1,6 +1,6 @@
 export type TileKind = 'truffle' | 'giftbox' | 'ribbon' | 'macaron' | 'praline';
 
-export type TileSpecial = 'none' | 'seal';
+export type TileSpecial = 'none' | 'golden-box';
 
 export interface Tile {
   id: number;
@@ -10,6 +10,7 @@ export interface Tile {
   col: number;
   isMatched?: boolean;
   isNew?: boolean;
+  landedAt?: number;
 }
 
 export interface GridCoord {
@@ -25,7 +26,7 @@ export interface ValidMove {
 export interface MatchGroup {
   kind: TileKind;
   coords: GridCoord[];
-  spawnSealAt: GridCoord | null;
+  spawnGoldenBoxAt: GridCoord | null;
 }
 
 export type GamePhase = 'title' | 'playing' | 'victory';
@@ -45,14 +46,23 @@ export interface BrandPalette {
   onAccent: string;
 }
 
+export interface PraiseBanner {
+  id: number;
+  title: string;
+  multiplierText: string;
+  tone: 'sweet' | 'delicious' | 'royal' | 'golden';
+}
+
 export interface SparkleBurst {
   id: number;
   coords: GridCoord[];
   colors: string[];
-  sealRows: number[];
-  sealCols: number[];
+  kinds: TileKind[];
+  blastRows: number[];
+  blastCols: number[];
+  blastOrigins: GridCoord[];
   center: GridCoord;
   points: number;
   combo: number;
-  isSealBlast: boolean;
+  isGoldenBurst: boolean;
 }

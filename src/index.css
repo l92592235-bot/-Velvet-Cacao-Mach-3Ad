@@ -44,8 +44,8 @@
     filter: drop-shadow(0 0 0px rgba(243, 219, 161, 0));
   }
   50% {
-    transform: scale(1.09);
-    filter: drop-shadow(0 0 12px rgba(243, 219, 161, 0.72));
+    transform: scale(1.1);
+    filter: drop-shadow(0 0 14px rgba(243, 219, 161, 0.85));
   }
 }
 
@@ -54,31 +54,140 @@
     transform: scale(1);
     opacity: 1;
   }
-  35% {
-    transform: scale(1.18);
+  30% {
+    transform: scale(1.24);
     opacity: 1;
   }
   100% {
-    transform: scale(0.15);
+    transform: scale(0.08);
     opacity: 0;
   }
 }
 
-@keyframes tile-seal-shimmer {
-  0%, 100% {
-    opacity: 0.72;
-    transform: scale(0.96) rotate(0deg);
+@keyframes tile-spring-land {
+  0% {
+    transform: scale(1, 1);
+  }
+  28% {
+    transform: scale(1.12, 0.88);
+  }
+  58% {
+    transform: scale(0.95, 1.06);
+  }
+  82% {
+    transform: scale(1.03, 0.98);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+@keyframes golden-box-spawn {
+  0% {
+    transform: scale(0.35) rotate(-14deg);
+    opacity: 0.4;
+    filter: brightness(1.8);
+  }
+  52% {
+    transform: scale(1.22) rotate(5deg);
+    opacity: 1;
+    filter: brightness(1.35);
+  }
+  78% {
+    transform: scale(0.94) rotate(-2deg);
+    filter: brightness(1.08);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+    filter: brightness(1);
+  }
+}
+
+@keyframes golden-rays-spin {
+  0% {
+    transform: rotate(0deg) scale(0.95);
+    opacity: 0.65;
   }
   50% {
-    opacity: 1;
-    transform: scale(1.04) rotate(180deg);
+    transform: rotate(180deg) scale(1.08);
+    opacity: 0.95;
   }
+  100% {
+    transform: rotate(360deg) scale(0.95);
+    opacity: 0.65;
+  }
+}
+
+@keyframes golden-aura-pulse {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.52;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.92;
+  }
+}
+
+@keyframes golden-spark-glint {
+  0%, 100% {
+    transform: scale(0.25) rotate(0deg);
+    opacity: 0.2;
+  }
+  50% {
+    transform: scale(1.15) rotate(45deg);
+    opacity: 1;
+  }
+}
+
+@keyframes praise-banner-pop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -44%) scale(0.42) rotate(-3deg);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.14) rotate(1.5deg);
+  }
+  30% {
+    transform: translate(-50%, -50%) scale(0.98) rotate(0deg);
+  }
+  74% {
+    opacity: 1;
+    transform: translate(-50%, -52%) scale(1.03) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -66%) scale(0.92) rotate(0deg);
+  }
+}
+
+@keyframes board-shake-light {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-3px, 1px, 0); }
+  45% { transform: translate3d(3px, -2px, 0); }
+  70% { transform: translate3d(-2px, 1px, 0); }
+  88% { transform: translate3d(1px, 0, 0); }
+}
+
+@keyframes board-shake-heavy {
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  12% { transform: translate3d(-6px, 3px, 0) rotate(-0.5deg); }
+  26% { transform: translate3d(6px, -4px, 0) rotate(0.5deg); }
+  40% { transform: translate3d(-5px, -2px, 0) rotate(-0.35deg); }
+  56% { transform: translate3d(5px, 3px, 0) rotate(0.35deg); }
+  72% { transform: translate3d(-3px, 2px, 0) rotate(-0.15deg); }
+  86% { transform: translate3d(2px, -1px, 0) rotate(0.1deg); }
 }
 
 @keyframes modal-rise {
   0% {
     opacity: 0;
-    transform: translateY(18px) scale(0.96);
+    transform: translateY(18px) scale(0.95);
+  }
+  65% {
+    transform: translateY(-2px) scale(1.015);
   }
   100% {
     opacity: 1;
@@ -99,8 +208,11 @@
   0% {
     transform: scale(1);
   }
-  40% {
-    transform: scale(1.16);
+  38% {
+    transform: scale(1.22);
+  }
+  70% {
+    transform: scale(0.96);
   }
   100% {
     transform: scale(1);
@@ -113,7 +225,7 @@
     opacity: 1;
   }
   50% {
-    transform: scale(1.08);
+    transform: scale(1.1);
     opacity: 0.85;
   }
 }
@@ -121,11 +233,11 @@
 @keyframes combo-flash {
   0% {
     opacity: 0;
-    transform: translateY(6px) scale(0.9);
+    transform: translateY(6px) scale(0.86);
   }
   20% {
     opacity: 1;
-    transform: translateY(0) scale(1.06);
+    transform: translateY(0) scale(1.12);
   }
   80% {
     opacity: 1;
@@ -133,7 +245,7 @@
   }
   100% {
     opacity: 0;
-    transform: translateY(-4px) scale(0.96);
+    transform: translateY(-4px) scale(0.95);
   }
 }
 
@@ -154,12 +266,40 @@
   animation: tile-pop-out 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.animate-seal-ring {
-  animation: tile-seal-shimmer 4.5s linear infinite;
+.animate-tile-land {
+  animation: tile-spring-land 310ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animate-golden-spawn {
+  animation: golden-box-spawn 460ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.animate-golden-rays {
+  animation: golden-rays-spin 7.5s linear infinite;
+}
+
+.animate-golden-aura {
+  animation: golden-aura-pulse 1.8s ease-in-out infinite;
+}
+
+.animate-golden-glint {
+  animation: golden-spark-glint 1.3s ease-in-out infinite;
+}
+
+.animate-praise-banner {
+  animation: praise-banner-pop 1.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-shake-light {
+  animation: board-shake-light 280ms ease-out;
+}
+
+.animate-shake-heavy {
+  animation: board-shake-heavy 420ms ease-out;
 }
 
 .animate-modal-rise {
-  animation: modal-rise 320ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: modal-rise 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .animate-backdrop-fade {
@@ -167,11 +307,11 @@
 }
 
 .animate-score-bump {
-  animation: score-bump 240ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: score-bump 280ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .animate-timer-urgent {
-  animation: timer-urgent 0.75s ease-in-out infinite;
+  animation: timer-urgent 0.72s ease-in-out infinite;
 }
 
 .animate-combo-flash {
@@ -191,7 +331,7 @@
   background: linear-gradient(
     90deg,
     transparent,
-    rgba(255, 244, 219, 0.28),
+    rgba(255, 244, 219, 0.32),
     transparent
   );
   transform: translateX(-140%) skewX(-18deg);
@@ -204,8 +344,12 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-tile-hint,
-  .animate-seal-ring,
+  .animate-golden-rays,
+  .animate-golden-aura,
+  .animate-golden-glint,
   .animate-timer-urgent,
+  .animate-shake-light,
+  .animate-shake-heavy,
   .btn-shimmer:hover::after {
     animation: none;
   }
