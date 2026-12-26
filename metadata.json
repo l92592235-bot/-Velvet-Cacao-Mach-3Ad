@@ -1,0 +1,6 @@
+{
+  "name": "Velvet Cacao — Luxury Match-3",
+  "description": "A 30-second branded luxury chocolate & gift boutique Match-3 mini-game with dynamic brand theming and instant reward unlock.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
